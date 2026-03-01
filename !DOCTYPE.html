@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>iPhone Wrapcy - A4 Print Layout</title>
+    <style>
+        :root { --accent: #0071e3; --gui-bg: #f5f5f7; }
+        body { font-family: 'Inter', sans-serif; background: var(--gui-bg); display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        
+        .control-panel { background: white; padding: 20px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); margin-bottom: 25px; display: flex; gap: 15px; flex-wrap: wrap; align-items: center; border: 1px solid #ddd; }
+
+        .preview-box { background: white; padding: 40px; border-radius: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.05); position: relative; }
+        .iphone-frame {
+            width: 310px; height: 630px; background: #111; border-radius: 50px;
+            position: relative; overflow: hidden; transition: 0.3s;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+
+        #wrapImg { width: 100%; height: 100%; object-fit: cover; position: absolute; z-index: 1; }
+        
+        .cut-line-visual {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            border: 2px dashed #00ff00; border-radius: inherit; z-index: 20;
+            pointer-events: none; display: none; box-sizing: border-box;
+        }
+
+        .cam-hole { 
+            position: absolute; z-index: 25; border: 2px dashed #00ff00; 
+            background: rgba(0, 255, 0, 0.05); border-radius: 20px; pointer-events: none;
+        }
+
+        .btn-main { background: var(--accent); color: white; border: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+        .label-text { font-size: 11px; font-weight: 700; color: #666; text-transform: uppercase; margin-bottom: 5px; display: block; }
+        
+        .era-classic { border-radius: 25px; }
+        .era-modern { border-radius: 50px; }
+        .era-original { border-radius: 55px; }
+    </style>
+</head>
+<body>
+
+    <div class="control-panel">
+        <div>
+            <span class="label-text">1. Select Device</span>
+            <select id="deviceType">
+                <option value="modern-pro">iPhone 15 / 16 / 17 Pro</option>
+                <option value="modern-base">iPhone 13 / 14 / 15 Base</option>
+                <option value="plus8">iPhone 7 Plus / 8 Plus</option>
+                <option value="classic">iPhone 4 / 5 / SE</option>
+                <option value="original">iPhone (2007)</option>
+            </select>
+        </div>
+        <div>
+            <span class="label-text">2. Upload Skin</span>
+            <input type="file" id="fileIn" accept="image/*">
+        </div>
+        <div>
+            <span class="label-text">3. Cut Guides</span>
+            <input type="checkbox" id="toggleGuides" checked>
+        </div>
+        <button class="btn-main" onclick="exportA4()">Download A4 Print Template</button>
+    </div>
+
+    <div class="preview-box">
+        <div class="iphone-frame era-modern" id="mainFrame">
+            <img id="wrapImg" src="https://via.placeholder.com/310x630/eeeeee/999999?text=Insert+Design">
+            <div class="cut-line-visual" id="bodyOutline"></div>
+            <div class="cam-hole" id="camHole"></div>
+        </div>
+    </div>
+
+    <canvas id="canvasOut" style="display:none;"></canvas>
+
+    <script>
+        const deviceType = document.getElementById('deviceType');
+        const mainFrame = document.getElementById('mainFrame');
+        const camHole = document.getElementById('camHole');
+        const bodyOutline = document.getElementById('bodyOutline');
+        const toggleGuides = document.getElementById('toggleGuides');
+
+        const deviceConfigs = {
+            "modern-pro": { class: "era-modern", cam: {t:20, l:20, w:115, h:115, r:30}, realW: 76.7, realH: 159.9 },
+            "modern-base": { class: "era-modern", cam: {t:25, l:25, w:95, h:95, r:25}, realW: 71.5, realH: 146.7 },
+            "plus8": { class: "era-modern", cam: {t:28, l:25, w:85, h:45, r:22}, realW: 78.1, realH: 158.4 },
+            "classic": { class: "era-classic", cam: {t:15, l:15, w:30, h:30, r:10}, realW: 58.6, realH: 123.8 },
+            "original": { class: "era-original", cam: {t:12, l:12, w:20, h:20, r:10}, realW: 61, realH: 115 }
+        };
+
+        function refreshUI() {
+            const conf = deviceConfigs[deviceType.value];
+            mainFrame.className = "iphone-frame " + conf.class;
+            camHole.style.top = conf.cam.t + "px";
+            camHole.style.left = conf.cam.l + "px";
+            camHole.style.width = conf.cam.w + "px";
+            camHole.style.height = conf.cam.h + "px";
+            camHole.style.borderRadius = conf.cam.r + "px";
+            bodyOutline.style.display = toggleGuides.checked ? "block" : "none";
+            camHole.style.display = toggleGuides.checked ? "block" : "none";
+        }
+
+        deviceType.onchange = refreshUI;
+        toggleGuides.onchange = refreshUI;
+        refreshUI();
+
+        document.getElementById('fileIn').onchange = (e) => {
+            const reader = new FileReader();
+            reader.onload = (ev) => { document.getElementById('wrapImg').src = ev.target.result; };
+            reader.readAsDataURL(e.target.files[0]);
+        };
+
+        function exportA4() {
+            const canvas = document.getElementById('canvasOut');
+            const ctx = canvas.getContext('2d');
+            const img = document.getElementById('wrapImg');
+            const conf = deviceConfigs[deviceType.value];
+
+            // A4 dimensions at 300 DPI: 2480 x 3508 pixels
+            canvas.width = 2480;
+            canvas.height = 3508;
+
+            // Clear to white (A4 paper color)
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Calculate pixel dimensions for the specific phone model
+            // (mm * 11.811 to get pixels at 300DPI)
+            const pW = conf.realW * 11.811;
+            const pH = conf.realH * 11.811;
+            const startX = (canvas.width - pW) / 2;
+            const startY = (canvas.height - pH) / 2;
+
+            // Create Clipping Mask for the Phone Shape
+            ctx.save();
+            const r = conf.class === "era-modern" ? 180 : (conf.class === "era-original" ? 200 : 90);
+            ctx.beginPath();
+            ctx.roundRect(startX, startY, pW, pH, r);
+            ctx.clip();
+
+            // Draw user design ONLY inside the phone shape
+            ctx.drawImage(img, startX, startY, pW, pH);
+            ctx.restore();
+
+            // Draw Dashed Lines on top
+            if (toggleGuides.checked) {
+                ctx.strokeStyle = "#00ff00"; 
+                ctx.lineWidth = 4;
+                ctx.setLineDash([20, 10]);
+
+                // Outline
+                ctx.beginPath();
+                ctx.roundRect(startX, startY, pW, pH, r);
+                ctx.stroke();
+
+                // Camera Cutout (scaled to DPI)
+                const scale = pW / 310;
+                ctx.beginPath();
+                ctx.roundRect(
+                    startX + (conf.cam.l * scale), 
+                    startY + (conf.cam.t * scale), 
+                    conf.cam.w * scale, 
+                    conf.cam.h * scale, 
+                    conf.cam.r * scale
+                );
+                ctx.stroke();
+            }
+
+            const link = document.createElement('a');
+            link.download = `A4_Print_${deviceType.value}.png`;
+            link.href = canvas.toDataURL("image/png");
+            link.click();
+        }
+    </script>
+</body>
+</html>
